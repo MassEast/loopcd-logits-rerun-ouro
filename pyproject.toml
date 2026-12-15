@@ -1,0 +1,14 @@
+[project]
+name = "loopcd"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[project.entry-points."vllm.general_plugins"]
+loopcd = "loopcd.vllm_plugin:register"
+
+[tool.setuptools]
+packages = ["loopcd"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

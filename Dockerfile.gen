@@ -1,0 +1,14 @@
+# Official vLLM image of the last release with Ouro (v0.26.0; removed in vllm#49786). Ships torch, CUDA
+# and FlashInfer kernels prebuilt (a pytorch -runtime base lacks nvcc, which FlashInfer's sampler JIT needs).
+FROM vllm/vllm-openai:v0.26.0-x86_64
+
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
+ENTRYPOINT []
+# The image has python3 only; our commands call `python`.
+RUN ln -s "$(which python3)" /usr/local/bin/python
+
+COPY requirements-gen.txt /app/requirements-gen.txt
+RUN pip install -r /app/requirements-gen.txt
+COPY . /app/
+WORKDIR /app
+RUN pip install -e . --no-deps && pip freeze > /app/pip-freeze-gen.txt && python -c "import transformers, vllm, datasets, math_verify, loopcd"

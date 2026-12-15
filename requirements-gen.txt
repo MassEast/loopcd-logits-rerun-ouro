@@ -1,0 +1,6 @@
+# On top of vllm/vllm-openai:v0.26.0-x86_64 (Dockerfile.gen); vLLM's own torch/transformers stay as shipped.
+math-verify==0.9.0
+datasets==5.0.1
+# Base ships 1.24.0; datasets>=5.1 would pull hub 2.x, which transformers 5.14.1 rejects at import.
+huggingface_hub==1.24.0
+pytest==9.2.0
