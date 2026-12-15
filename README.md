@@ -3,7 +3,7 @@
 Code and per-problem results of our independent check of **LoopCD-Logits** from *"Decoding Looped Transformers Better
 for (Almost) Free"* (Liu et al., [arXiv 2610.02185](https://arxiv.org/abs/2610.02185);
 [OpenReview](https://openreview.net/forum?id=Cy47kynZ5K)) on the Ouro looped models. Not to be confused with the
-EMNLP 2026 paper of the same name (Yu et al., [arXiv 2609.24196](https://arxiv.org/abs/2609.24196)).
+EMNLP 2026 paper of the same name (LoopCD, Yu et al., [arXiv 2609.24196](https://arxiv.org/abs/2609.24196)).
 
 **Findings and discussion: post coming soon.** All generated reasoning texts:
 [Hugging Face dataset](https://huggingface.co/datasets/Juicstus/loopcd-logits-rerun-ouro).
@@ -18,6 +18,7 @@ to ours: [`results/summary_table.md`](results/summary_table.md).
 
 - **Reasoning:** Ouro-Thinking models, vLLM 0.26.0 with our model plugin, 16 samples per problem, temperature 1.0,
   top-p 0.7, up to 30,720 new tokens, `math-verify` on the answer after `</think>` (cut-off samples count as wrong).
+  Extra: unguided temperature sweep (0.3, 0.7, 1.2) for 2.6B on AIME 2024 and 2025.
 - **Multiple choice:** base Ouro models, lm-eval-harness 0.4.13 log-likelihood scoring, the paper's shot counts.
 - **Error bars:** every Δ is guided minus our own unguided run on the same problems, with a 95% paired bootstrap CI
   (10,000 draws over problems).
@@ -51,6 +52,8 @@ python scripts/run_mc.py --model ByteDance/Ouro-1.4B --tasks arc_challenge --sho
 | `loopcd/lmeval_model.py`, `loopcd/ouro.py` | Hugging Face / lm-eval path for multiple choice |
 | `scripts/` | runs, analysis, table, figure |
 | `results/reasoning30k/`, `results/mc/` | per-problem / per-question scores of every run |
+| `results/summary_table.md` | all runs next to the paper's numbers |
+| `results/budget_sensitivity.md` | AIME re-scored at smaller token limits (8,192 to 30,720) |
 | `tests/` | guidance rule, vLLM vs Hugging Face logits, grading |
 
 Note for re-implementers: vLLM's fused add + RMSNorm overwrites the intermediate hidden state in place, so it has to be
