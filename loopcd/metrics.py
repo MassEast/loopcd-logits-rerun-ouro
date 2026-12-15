@@ -7,8 +7,17 @@ reasoning: 3-41% of cut-off samples were credited, more in the guided arms.)
 is_correct_last_boxed (sensitivity): last \\boxed{} anywhere in the response, as many harnesses do; no \\boxed{} = wrong.
 """
 
+import zlib
+
 import numpy as np
 from math_verify import parse, verify
+
+
+def boot_idx(key: str, n: int, draws: int = 10_000) -> np.ndarray:
+    """Paired-bootstrap indices (draws x n, with replacement) for one problem set, seeded by its name
+    ("<model>/<benchmark>" for reasoning, the result file stem for multiple choice). Every script that compares runs on
+    that problem set draws the same resamples, so the table, the figure and the budget table give identical CIs."""
+    return np.random.default_rng(zlib.crc32(key.encode())).integers(0, n, size=(draws, n))
 
 
 def pass_at_k(n: int, c: int, k: int) -> float:

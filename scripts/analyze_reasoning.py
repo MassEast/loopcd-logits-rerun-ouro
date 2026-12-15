@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from loopcd.metrics import pass_at_k
+from loopcd.metrics import boot_idx, pass_at_k
 
 B = 10_000
 ARM_ORDER = {"none": 0, "fixed": 1, "adaptive": 2}
@@ -48,11 +48,11 @@ def scores(rows, ids, k):
     return np.array([pass_at_k(len(rows[i]["c"]), int(rows[i]["c"].sum()), k) for i in ids])
 
 
-def paired(base, guided, rng):
+def paired(base, guided, key):
     ids = sorted(base)
     assert sorted(guided) == ids, "guided and unguided runs cover different problems"
     out = {}
-    idx = rng.integers(0, len(ids), size=(B, len(ids)))
+    idx = boot_idx(key, len(ids), B)
     for k in (1, 10):
         d = 100 * (scores(guided, ids, k) - scores(base, ids, k))
         boot = d[idx].mean(1)
@@ -75,7 +75,6 @@ def main():
     p.add_argument("--out", type=Path)
     a = p.parse_args()
     runs = load(a.results_dir, a.max_tokens, a.grade)
-    rng = np.random.default_rng(0)
     L = [f"# Reasoning results: max {a.max_tokens} new tokens, {a.grade} grading, 16 samples/problem per seed (pooled)", "",
          "Δ = guided − unguided (same model, benchmark, τ=1.0), percentage points; [95% paired bootstrap CI over problems].",
          "", "| model | benchmark | arm | pass@1 | Δ pass@1 [CI] | pass@10 | Δ pass@10 [CI] | solved ≥1 | cut off | mean tokens |",
@@ -92,7 +91,7 @@ def main():
             if sorted(base) != sorted(rows):
                 d1 = d10 = f"(incomplete: {len(rows)}/{len(base)} problems)"
             else:
-                pr = paired(base, rows, rng)
+                pr = paired(base, rows, f"{model}/{bench}")
                 d1, d10 = (f"{pr[k][0]:+.2f} [{pr[k][1]:+.2f}, {pr[k][2]:+.2f}]" for k in (1, 10))
         L.append(f"| {model} | {bench} | {arm} | {s['p1']:.2f} | {d1} | {s['p10']:.2f} | {d10} | {s['solved']}/{s['n']} "
                  f"| {s['trunc']:.1f}% | {s['tok']:.0f} |")

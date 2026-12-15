@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from loopcd.metrics import boot_idx
 from scripts.analyze_reasoning import load, paired, summary
 
 # Ouro paper (arXiv 2510.25741), Table "Thinking" models (R4): AIME24 p@1/p@10, AIME25 p@1/p@10.
@@ -56,7 +57,7 @@ def ci(m, lo, hi):
     return f"{m:+.2f} [{lo:+.2f}, {hi:+.2f}]"
 
 
-def reasoning_rows(rng):
+def reasoning_rows():
     runs = load(Path("results/reasoning30k"), 30720, "strict")
     L = ["| model | benchmark | arm | Ouro paper p@1 / p@10 | LoopCD paper p@1 / p@10 (Δ p@1) | ours p@1 (Δ [CI]) | ours p@10 (Δ [CI]) | ours cut off |",
          "|---|---|---|---|---|---|---|---|"]
@@ -89,7 +90,7 @@ def reasoning_rows(rng):
                     cut = f"{s['trunc']:.1f}%"
                     p1, p10 = f"{s['p1']:.2f}", f"{s['p10']:.2f}"
                     if arm != "none":  # guided and temperature rows: vs our unguided τ=1.0
-                        pr = paired(base, rows, rng)
+                        pr = paired(base, rows, f"{model}/{bench}")
                         p1, p10 = f"{p1} ({ci(*pr[1])})", f"{p10} ({ci(*pr[10])})"
                 L.append(f"| {model.replace('Ouro-', '').replace('-Thinking', '-T')} | {bname} | {arm} "
                          f"| {(f'{ouro[0]:.1f} / ' + (f'{ouro[1]:.1f}' if ouro[1] else '–')) if ouro else '–'} "
@@ -101,7 +102,7 @@ def a_shots(jf):
     return int(jf.stem.rsplit("_", 1)[1].removesuffix("shot"))
 
 
-def mc_rows(rng):
+def mc_rows():
     L = ["| model | task | metric | n | arm | Ouro paper | LoopCD paper (Δ) | ours (Δ [CI]) |", "|---|---|---|---|---|---|---|---|"]
     files = sorted(Path("results/mc").glob("*.json"), key=lambda f: (f.name.split("_")[0], (f.name.split("_", 1)[0], f.stem.split("_", 1)[1].rsplit("_", 1)[0]) not in LOOPCD_MC,
                                                                "arc_challenge" not in f.name, f.name))
@@ -113,7 +114,7 @@ def mc_rows(rng):
         m = MC_METRIC.get(task, "acc_norm" if "acc_norm" in pa["none"]["per_doc"][0] else "acc")
         x = {arm: np.array([r[m] for r in sorted(pa[arm]["per_doc"], key=lambda r: r["doc_id"])]) for arm in pa}
         n = len(x["none"])
-        idx = rng.integers(0, n, size=(B, n))
+        idx = boot_idx(jf.stem, n, B)
         name = f"{task} {a_shots(jf)}-shot" + ("" if (model, task) in LOOPCD_MC else " (held out)")
         for arm, label in (("none", "none"), ("fixed", f"fixed {d['args']['omega']}"), ("adaptive", f"adaptive {d['args']['omega_max']}")):
             lc = LOOPCD_MC.get((model, task), {}).get(arm)
@@ -128,19 +129,39 @@ def mc_rows(rng):
     return L
 
 
+def best_temperature_rows():
+    """Guided (τ=1.0) vs the best unguided temperature, where we ran a temperature sweep. The best τ is picked by p@1
+    after seeing the results, which favors the unguided side."""
+    runs = load(Path("results/reasoning30k"), 30720, "strict")
+    L = ["| model | benchmark | best unguided τ | its p@1 | arm | guided p@1 | Δ vs best τ [CI] |", "|---|---|---|---|---|---|---|"]
+    for model, arms in ARMS.items():
+        for bench in BENCH:
+            temps = {k[3]: runs[k] for k in runs if k[:3] == (model, bench, "none")}
+            if len(temps) < 2:
+                continue
+            t_best = max(temps, key=lambda t: summary(temps[t])["p1"])
+            for arm in arms[1:]:
+                rows = runs[(model, bench, arm, 1.0)]
+                pr = paired(temps[t_best], rows, f"{model}/{bench}")
+                L.append(f"| {model.replace('Ouro-', '').replace('-Thinking', '-T')} | {BENCH[bench]} | {t_best} "
+                         f"| {summary(temps[t_best])['p1']:.2f} | {arm} | {summary(rows)['p1']:.2f} | {ci(*pr[1])} |")
+    return L
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path)
     a = p.parse_args()
-    rng = np.random.default_rng(0)
     L = ["### Reasoning (Ouro-Thinking, 16 samples/problem, max 30720 new tokens, strict grading, τ=1.0 unless stated)", "",
-         *reasoning_rows(rng), "",
+         *reasoning_rows(), "",
          "p@1 = share of correct samples, averaged over problems (mean over 16 samples per problem); p@10 = unbiased pass@k estimator from the 16 samples.",
          "Δ = ours vs our own unguided τ=1.0 run of the same model/benchmark (not vs the papers), also for the τ rows; "
          "[95% paired bootstrap CI]: resample problems with replacement (same problems for both runs), 10k draws. "
          "LoopCD Δ = their guided − their unguided.",
          "Ouro paper uses its own (LLM-judge) evaluation and states no token budget; LoopCD states neither.", "",
-         "### Multiple choice (base models, lm-eval log-likelihood, bf16)", "", *mc_rows(rng), "",
+         "#### Guided vs the best unguided temperature (2.6B-T, AIME 2024/2025)", "", *best_temperature_rows(), "",
+         "Best τ of 0.3 / 0.7 / 1.0 / 1.2 by p@1, picked after seeing the results (favors the unguided side); same paired bootstrap.", "",
+         "### Multiple choice (base models, lm-eval log-likelihood, bf16)", "", *mc_rows(), "",
          "Δ = ours vs our own unguided run; [95% paired bootstrap CI over questions, 10k draws].",
          "mmlu = standard lm-eval MMLU (answer letter scored); mmlu_continuation = cloze form (answer text scored, acc as lm-eval "
          "reports it). LoopCD's MMLU numbers are shown next to both; their unguided scores match the cloze form.",

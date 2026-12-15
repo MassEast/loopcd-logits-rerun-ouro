@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from loopcd.metrics import boot_idx
+
 B = 10_000
 
 
@@ -19,7 +21,6 @@ def main():
     p.add_argument("results_dir", type=Path)
     p.add_argument("--out", type=Path)
     a = p.parse_args()
-    rng = np.random.default_rng(0)
     L = ["# Multiple-choice results (lm-eval log-likelihood scoring, LoopCD Table A4 settings, k=1)", "",
          "Δ = guided − unguided, percentage points; [95% paired bootstrap CI over documents].", "",
          "| model | task | shots | metric | n | unguided | fixed (ω) | Δ fixed [CI] | adaptive (ω_max) | Δ adaptive [CI] |",
@@ -33,7 +34,7 @@ def main():
         x = {arm: np.array([r[m] for r in sorted(pa[arm]["per_doc"], key=lambda r: r["doc_id"])]) for arm in pa}
         assert len({len(v) for v in x.values()}) == 1
         n = len(x["none"])
-        idx = rng.integers(0, n, size=(B, n))
+        idx = boot_idx(jf.stem, n, B)
         cells = []
         for arm in ("fixed", "adaptive"):
             diff = 100 * (x[arm] - x["none"])

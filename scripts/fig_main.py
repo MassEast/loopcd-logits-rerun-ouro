@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
+from loopcd.metrics import boot_idx
 from scripts.analyze_reasoning import load, paired
 from scripts.summary_table import LOOPCD_MC, LOOPCD_REASONING, MC_METRIC
 
@@ -40,7 +41,7 @@ C = {"fixed": "#2a78d6", "adaptive": "#eb6834", "temp": "#8a8984", "ink": "#0b0b
      "grid": "#e6e5e1", "surface": "#ffffff", "band": "#f4f1fb", "page": "#e6e0f4", "card_edge": "#d2c8ea", "accent": "#4a3592"}
 
 
-def collect(rng):
+def collect():
     runs = load(Path("results/reasoning30k"), 30720, "strict")
     out = {}
     for model, (_, fx, ad) in MODELS.items():
@@ -52,10 +53,10 @@ def collect(rng):
             base = sub[(model, bench, "none", 1.0)]
             row = {"interim": len(common) < n_full, "n": len(common), "n_full": n_full}
             for name, arm in (("fixed", fx), ("adaptive", ad)):
-                row[name] = paired(base, sub[(model, bench, arm, 1.0)], rng)[1]
+                row[name] = paired(base, sub[(model, bench, arm, 1.0)], f"{model}/{bench}")[1]
             temps = [k for k in keys if k[2] == "none" and k[3] != 1.0]
             if temps:  # best unguided temperature by Δ p@1
-                row["temp"] = max(((k[3], paired(base, sub[k], rng)[1]) for k in temps), key=lambda x: x[1][0])
+                row["temp"] = max(((k[3], paired(base, sub[k], f"{model}/{bench}")[1]) for k in temps), key=lambda x: x[1][0])
             lc = LOOPCD_REASONING.get((model, bench))
             if lc:
                 row["loopcd"] = {a: lc[a][0] - lc["none"][0] for a in ("fixed", "adaptive")}
@@ -63,7 +64,7 @@ def collect(rng):
     return out
 
 
-def collect_mc(rng, n_boot=10_000):
+def collect_mc():
     """Δ accuracy (guided − unguided, same questions) with 95% paired bootstrap CI over questions, per base model and task."""
     out = {}
     for model in ("Ouro-1.4B", "Ouro-2.6B"):
@@ -75,7 +76,7 @@ def collect_mc(rng, n_boot=10_000):
             pa = d["per_arm"]
             m = MC_METRIC.get(task.rsplit("_", 1)[0], "acc_norm" if "acc_norm" in pa["none"]["per_doc"][0] else "acc")
             x = {arm: 100 * np.array([r[m] for r in sorted(pa[arm]["per_doc"], key=lambda r: r["doc_id"])]) for arm in pa}
-            idx = rng.integers(0, len(x["none"]), size=(n_boot, len(x["none"])))
+            idx = boot_idx(f.stem, len(x["none"]))
             row = {"omega": d["args"]["omega"], "omega_max": d["args"]["omega_max"]}
             for arm in ("fixed", "adaptive"):
                 diff = x[arm] - x["none"]
@@ -126,7 +127,7 @@ def panel(ax, rows, ys, n_paper, title, subtitle, held_out_label):
 
 # Numbered findings: badge colours (green = replicates, red = does not, amber = losses), used in the summary line and in the panels.
 FINDINGS = [("#2f7d4f", "2.6B reasoning gains replicate"), ("#b0352f", "1.4B AIME 2024 gain does not"),
-            ("#a8701a", "No gain on held-out multiple choice or standard MMLU")]
+            ("#a8701a", "Mostly no gain on held-out multiple choice or standard MMLU")]
 
 
 def badge(fig, x, y, i, transform=None, size=9.5):
@@ -158,7 +159,7 @@ LONG_NOTES = {
                "correct answers with guidance minus without. We draw as many problems as the benchmark has, with replacement (some "
                "twice, some not at all), average their Δs, and repeat this 10,000 times; the middle 95% of these averages is the "
                "interval. It shows how much the Δ would change with a different set of problems of the same kind. Both runs are "
-               "compared on the same problems, so problem difficulty cancels out. AIME and HMMT have only 30 problems, so one problem "
+               "scored on the same drawn problems, so a draw with many hard problems lowers both alike and barely moves Δ. AIME and HMMT have only 30 problems, so one problem "
                "moves pass@1 by 3.3 points and their intervals are wide. Multiple choice: the same over questions."),
     "gray": ("Gray:", "unguided 2.6B-Thinking at temperature 0.3, 0.7 and 1.2, to test whether a temperature change alone gives "
              "the gain. Shown is the best τ, which is {t} on both AIME sets; picked after seeing the results, which favors this "
@@ -207,8 +208,7 @@ def main():
         a.out = Path("results/loopcd-logits-rerun-ouro" + ("" if a.layout == "full" else f"_{a.layout}") + ".png")
     L = LAYOUTS[a.layout]
     W, compact = L["W"], L["compact"]
-    rng = np.random.default_rng(0)
-    data, mc = collect(rng), collect_mc(rng)
+    data, mc = collect(), collect_mc()
     # Inter (SIL OFL, bundled in fonts/) so the figure renders the same everywhere.
     for f in Path("fonts").glob("*.ttf"):
         fm.fontManager.addfont(str(f))
@@ -296,12 +296,20 @@ def main():
         y_title, y_sum, sum_fs, y_cite, leg = 0.5, 1.02, 12.5, (1.28, 1.47), dict(y=1.68, ncol=5, fs=10)
     fig.text(x0, fy(y_title), "LoopCD-Logits, re-run independently", family="Inter Display", fontsize=25 if not compact else 22,
              fontweight="bold", color=C["ink"], va="top")
-    x = x0 + fx(0.11)
-    for i, (_, txt) in enumerate(FINDINGS, 1):
-        badge(fig, x, fy(y_sum), i, size=9.5 if not compact else 8.5)
-        t = fig.text(x + fx(0.19), fy(y_sum), txt, family="Inter Display", fontsize=sum_fs, fontweight="medium", color=C["ink"],
-                     va="center")
-        x = right_of(fig, t, 0.42 if not compact else 0.32)
+    while True:  # shrink the findings line until it ends inside the right margin
+        x, drawn = x0 + fx(0.11), []
+        for i, (_, txt) in enumerate(FINDINGS, 1):
+            drawn.append(badge(fig, x, fy(y_sum), i, size=9.5 if not compact else 8.5))
+            t = fig.text(x + fx(0.19), fy(y_sum), txt, family="Inter Display", fontsize=sum_fs, fontweight="medium",
+                         color=C["ink"], va="center")
+            drawn.append(t)
+            x = right_of(fig, t, 0.42 if not compact else 0.32)
+        if right_of(fig, t, 0) <= 1 - x0:
+            break
+        for art in drawn:
+            art.remove()
+        sum_fs -= 0.5
+    print(f"findings line at {sum_fs} pt", flush=True)
     if not compact:
         cite = ["LoopCD-Logits is the method from \u201cDecoding Looped Transformers Better for (Almost) Free\u201d",
                 "Liu et al., arXiv 2610.02185 \u00b7 ICLR 2027 submission: openreview.net/forum?id=Cy47kynZ5K",
