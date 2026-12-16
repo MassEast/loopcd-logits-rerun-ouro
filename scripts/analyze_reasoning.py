@@ -4,11 +4,14 @@ Usage: python scripts/analyze_reasoning.py RESULTS_DIR [--max-tokens 30720] [--g
 Reads run_reasoning.py / regrade_reasoning.py JSONs; parts (*_rows<a>-<b>) are merged per run, and seeds are pooled
 (seed 0 + seed 1 = 32 samples per problem).
 Paired bootstrap: resample problems with replacement (same problems for both arms), 10k draws, 95% percentile CI.
+Seed noise: keep the problems fixed and redraw each problem's samples (binomial, from its observed accuracy) in both
+arms; the SD of Δ pass@1 over 10k redraws is how much a run with another seed would move Δ.
 """
 
 import argparse
 import json
 import re
+import zlib
 from collections import defaultdict
 from pathlib import Path
 
@@ -60,6 +63,18 @@ def paired(base, guided, key):
     return out
 
 
+def seed_sd(base, guided, key):
+    """SD (points) of Δ pass@1 when each problem's samples are redrawn from its observed accuracy, problems fixed."""
+    ids = sorted(base)
+    rng = np.random.default_rng(zlib.crc32(f"seed/{key}".encode()))
+    sims = []
+    for rows in (guided, base):
+        n = np.array([len(rows[i]["c"]) for i in ids])
+        p = np.array([rows[i]["c"].mean() for i in ids])
+        sims.append((rng.binomial(n, p, size=(B, len(ids))) / n).mean(1))
+    return 100 * (sims[0] - sims[1]).std()
+
+
 def summary(rows):
     ids = sorted(rows)
     return {"p1": 100 * scores(rows, ids, 1).mean(), "p10": 100 * scores(rows, ids, 10).mean(),
@@ -107,6 +122,16 @@ def main():
                 s = summary(runs[k])
                 L.append(f"| {model} | {bench} | {k[2]}, τ={k[3]} | {s['p1']:.2f} | {s['p10']:.2f} | {s['solved']}/{s['n']} "
                          f"| {s['trunc']:.1f}% |")
+    L += ["", "## Seed noise of Δ pass@1 (τ=1.0)", "",
+          "Problems fixed, each problem's samples redrawn from its observed accuracy in both arms, 10k draws.", "",
+          "| model | benchmark | arm | Δ pass@1 | SD from seed noise |", "|---|---|---|---|---|"]
+    for (model, bench, arm, t) in sorted(runs, key=lambda k: (k[0], k[1], ARM_ORDER[k[2].split()[0]], k[3])):
+        base = runs.get((model, bench, "none", 1.0))
+        if t != 1.0 or arm == "none" or base is None or sorted(base) != sorted(runs[(model, bench, arm, t)]):
+            continue
+        rows = runs[(model, bench, arm, t)]
+        d = 100 * (scores(rows, sorted(base), 1) - scores(base, sorted(base), 1)).mean()
+        L.append(f"| {model} | {bench} | {arm} | {d:+.2f} | {seed_sd(base, rows, f'{model}/{bench}'):.2f} |")
     L += ["", "## Per-problem solve counts (correct samples out of 16 per seed, pooled), AIME/HMMT", ""]
     for model, bench in sorted({(k[0], k[1]) for k in runs if re.match(r"aime|hmmt", k[1])}):
         ks = sorted([k for k in runs if k[0] == model and k[1] == bench],

@@ -54,6 +54,11 @@ Ouro-1.4B-Thinking, Δ pass@1:
   4 / 3 / 3 / 1 get worse (AIME 2024 / 2025 / 2026 / HMMT; per-problem counts from `scripts/analyze_reasoning.py`).
 - **1.4B:** the AIME 2024 gain does not reproduce. On AIME 2025 the fixed rule gains less than in the paper (+4.17 vs. +7.29), the
   adaptive rule not at all. OlympiadBench reproduces.
+- **Seed noise is small.** All runs are seed 0 with 16 samples per problem. Keeping the problems fixed and redrawing
+  each problem's 16 samples from its observed accuracy (both arms, 10k draws) moves Δ by 2.1 / 2.3 points (1 SD) on
+  1.4B AIME 2024, against a gap of about 10 points to the paper; on the AIME/HMMT sets the SD is 1.6 to 2.3, on
+  MATH-500 and OlympiadBench 0.2 to 0.3 (`scripts/analyze_reasoning.py`). The bootstrap CIs above are wider, as they
+  also resample the problems.
 - The authors' OpenReview reply cites the mean over AIME 2024, AIME 2025 and OlympiadBench: paper 1.4B +5.27 / +6.22,
   2.6B +6.70 / +7.33; ours 1.4B +0.88 / -0.31, 2.6B +5.35 / +6.46.
 
